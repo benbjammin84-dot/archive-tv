@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Cache
+wd_cache/
+*.cache
+
+# Data (large files & IMDb)
+# Users must run pipelines to generate data/accepted_with_files.json
+data/
+
+# Archives & zips
+*.zip
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

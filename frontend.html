@@ -1,0 +1,209 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>IA VOD Browser</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Arial;background:#222;color:#eee;margin:0}
+    header{padding:12px 16px;background:#333;color:#fff}
+    main{padding:16px;max-width:960px;margin:0 auto}
+    #player-area{position:sticky;top:0;background:#111;padding:12px;border-radius:6px;box-shadow:0 2px 12px rgba(0,0,0,0.8);margin-bottom:16px;z-index:10;max-height:70vh;overflow-y:auto}
+    #player-area h3,#player-area .license{margin-top:0}
+    #player-area video,#player-area iframe{max-width:100%;height:auto}
+    .item{display:flex;gap:12px;padding:10px;border-bottom:1px solid #444;align-items:center;margin-bottom:8px}
+    .meta{flex:1}
+    .play{width:200px;text-align:right}
+    .filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+    input,select,button{padding:6px;border:1px solid #555;border-radius:6px;background:#444;color:#eee}
+    button{background:#0b69ff;color:#fff;cursor:pointer}
+    button.active{background:#0b69ff;border-color:#0b69ff}
+    .license{font-size:12px;color:#aaa}
+    .genre{font-size:14px;color:#ccc;margin:4px 0}
+  </style>
+</head>
+<body>
+<header><strong>IA VOD Browser (static)</strong></header>
+<main>
+  <div id="player-area"></div>
+  <div class="filters">
+    <input id="q" placeholder="Search title..." />
+    <select id="sort"><option value="rating">IMDb rating</option><option value="downloads">IA downloads</option></select>
+    <div class="genre-buttons">
+      <button data-genre="all" class="active">All</button>
+      <button data-genre="comedy">Comedy</button>
+      <button data-genre="horror">Horror/Sci-Fi</button>
+      <button data-genre="drama">Drama</button>
+    </div>
+    <label><input type="checkbox" id="experimental"> Experimental Mode (Unknown Licenses)</label>
+    <button id="rnd">Random</button>
+    <div id="count" style="margin-left:auto;color:#ccc;align-self:center;">Loading…</div>
+  </div>
+  <div id="disclaimer" style="display:none;background:#333;color:#eee;padding:8px;margin-bottom:12px;border-radius:6px;font-size:14px;">
+    <strong>Experimental Mode:</strong> All content is provided by entities contributing to the Internet Archive. Licenses may be unknown. By playing, you assume responsibility for all licensing and usage rights. Use at your own risk.
+  </div>
+  <div id="list"></div>
+</main>
+<script>
+const JSON_PATH = "data/ia_files/accepted_with_files.json";
+let items = [];
+let displayed = 0;
+const chunkSize = 20;
+let currentGenre = 'all';
+let filteredItems = [];
+
+function fmt(v){ return v==null ? "" : v; }
+function escapeHtml(s){ return (s||"").toString().replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[m]); }
+
+function loadData(){
+  fetch(JSON_PATH).then(r=>r.json()).then(data=>{
+    items = data || [];
+    // Default sort by rating descending
+    items.sort((a,b)=>(b.imdb_rating||0)-(a.imdb_rating||0));
+    filteredItems = items.slice();
+    document.getElementById("count").textContent = items.length + " items";
+    displayed = 0;
+    loadMore();
+  }).catch(err=>{ document.getElementById("count").textContent = "Error loading data: " + err; });
+}
+
+function loadMore(){
+  const next = filteredItems.slice(displayed, displayed + chunkSize);
+  const shouldAppend = displayed > 0;
+  renderList(next, shouldAppend);
+  displayed += next.length;
+}
+
+function renderList(list, append=false){
+  const out = document.getElementById("list");
+  if (!append) out.innerHTML = "";
+  for (const it of list){
+    const div = document.createElement("div"); div.className = "item";
+    const image = document.createElement("img");
+    image.src = it.cover_url || it.stream_url || "https://via.placeholder.com/120x68?text=No+Cover";
+    image.alt = it.ia_title || it.ia_identifier;
+    image.width = 120;
+    image.height = 68;
+    image.style.objectFit = "cover";
+    image.style.borderRadius = "5px";
+    image.style.flexShrink = "0";
+
+    const meta = document.createElement("div"); meta.className = "meta";
+    const genres = it.imdb_genres ? it.imdb_genres.split(',')[0] : ''; // first genre
+    meta.innerHTML = `<div><strong>${escapeHtml(it.ia_title||it.ia_identifier)}</strong> <small>(${escapeHtml(it.ia_year||"")})</small></div>` +
+      `<div class="genre">Genre: ${escapeHtml(genres)}</div>` +
+      `<div class="license">License: ${escapeHtml(it.license||it.ia_license||"unknown")} — <a href="https://archive.org/details/${encodeURIComponent(it.ia_identifier)}" target="_blank">source</a></div>` +
+      `<div>IMDb: ${fmt(it.imdb_rating)} (${fmt(it.imdb_votes)})</div>` +
+      `<div>downloads: ${fmt(it.ia_downloads)}</div>`;
+    const play = document.createElement("div"); play.className = "play";
+    const b = document.createElement("button"); b.textContent = "Play"; b.onclick = ()=>openPlayer(it);
+    play.appendChild(b);
+    div.appendChild(image);
+    div.appendChild(meta);
+    div.appendChild(play);
+    out.appendChild(div);
+  }
+}
+
+function openPlayer(it){
+  const area = document.getElementById("player-area"); area.innerHTML = "";
+  const h = document.createElement("h3"); h.textContent = it.ia_title || it.ia_identifier; area.appendChild(h);
+  const l = document.createElement("div"); l.className="license"; l.textContent="License: " + (it.license||it.ia_license||"unknown"); area.appendChild(l);
+  
+  // Use HTML5 video player for faster, local playback
+  if(it.stream_url){
+    const video = document.createElement("video");
+    video.src = it.stream_url;
+    video.controls = true;
+    video.preload = "metadata";
+    video.width = 800;
+    video.height = 450;
+    video.style.maxWidth = "100%";
+    video.crossOrigin = "anonymous";
+    video.onerror = () => {
+      area.innerHTML = '<p style="color:#aaa;">Video codec not supported. Using web player...</p>';
+      const iframe = document.createElement("iframe");
+      iframe.width="800"; iframe.height="450"; iframe.frameBorder="0"; iframe.allowFullscreen=true;
+      iframe.src = `https://archive.org/embed/${encodeURIComponent(it.ia_identifier)}`;
+      area.appendChild(iframe);
+    };
+    area.appendChild(video);
+  } else {
+    // Fallback to iframe
+    const iframe = document.createElement("iframe");
+    iframe.width="800"; iframe.height="450"; iframe.frameBorder="0"; iframe.allowFullscreen=true;
+    iframe.src = `https://archive.org/embed/${encodeURIComponent(it.ia_identifier)}`;
+    area.appendChild(iframe);
+  }
+}
+
+document.getElementById("q").addEventListener("input", e=>{
+  const v = e.target.value.trim().toLowerCase();
+  if(!v){
+    displayed = 0;
+    loadMore();
+    return;
+  }
+  const searched = filteredItems.filter(it => (it.ia_title||it.ia_identifier||"").toLowerCase().includes(v));
+  renderList(searched, false);
+});
+
+document.querySelectorAll('.genre-buttons button').forEach(btn => {
+  btn.addEventListener('click', e => {
+    document.querySelectorAll('.genre-buttons button').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    currentGenre = e.target.dataset.genre;
+    if(currentGenre === 'all'){
+      filteredItems = items.slice();
+    } else {
+      filteredItems = items.filter(it => {
+        const genres = (it.imdb_genres || '').toLowerCase();
+        if(currentGenre === 'comedy') return genres.includes('comedy');
+        if(currentGenre === 'horror') return genres.includes('horror') || genres.includes('sci-fi');
+        if(currentGenre === 'drama') return genres.includes('drama');
+        return true;
+      });
+    }
+    displayed = 0;
+    loadMore();
+  });
+});
+
+document.getElementById("sort").addEventListener("change", e=>{
+  const v=e.target.value; let sorted = filteredItems.slice();
+  if(v==='rating') sorted.sort((a,b)=>(b.imdb_rating||0)-(a.imdb_rating||0));
+  if(v==='downloads') sorted.sort((a,b)=>(b.ia_downloads||0)-(a.ia_downloads||0));
+  filteredItems = sorted;
+  displayed = 0;
+  loadMore();
+});
+
+document.getElementById("experimental").addEventListener("change", e => {
+  const isExperimental = e.target.checked;
+  document.getElementById("disclaimer").style.display = isExperimental ? "block" : "none";
+  // Reload data from experimental or strict JSON
+  const path = isExperimental ? "data/ia_files/accepted_with_files_experimental.json" : "data/ia_files/accepted_with_files.json";
+  fetch(path).then(r=>r.json()).then(data=>{
+    items = data || [];
+    items.sort((a,b)=>(b.imdb_rating||0)-(a.imdb_rating||0));
+    filteredItems = items.slice();
+    document.getElementById("count").textContent = items.length + " items";
+    displayed = 0;
+    loadMore();
+  }).catch(err=>{ document.getElementById("count").textContent = "Error loading data: " + err; });
+});
+
+document.getElementById("rnd").addEventListener("click", ()=>{
+  if(!filteredItems.length) return;
+  openPlayer(filteredItems[Math.floor(Math.random()*filteredItems.length)]);
+});
+
+window.addEventListener('scroll', () => {
+  if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 100) {
+    loadMore();
+  }
+});
+
+loadData();
+</script>
+</body>
+</html>
